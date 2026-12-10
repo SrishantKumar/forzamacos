@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Forza Horizon — Mac Engine</title>
+<style>
+  :root {
+    --bg-dark: #07090e;
+    --panel-bg: rgba(12, 15, 24, 0.72);
+    --panel-border: rgba(255, 255, 255, 0.11);
+    --coral: #ff4528;
+    --orange: #ff7b1c;
+    --amber: #ffb800;
+    --cyan: #2de2e6;
+    --text-primary: #f6f7fb;
+    --text-muted: #a1a8bd;
+    --horizon-grad: linear-gradient(110deg, #ff3b30 0%, #ff6b1a 52%, #ffb800 100%);
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-dark);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Avenir Next", "Helvetica Neue", sans-serif;
+  }
+
+  /* Dynamic Car Showcase Background */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+  }
+
+  .backdrop-slide {
+    position: absolute;
+    inset: -2%;
+    background-size: cover;
+    background-position: center 58%;
+    opacity: 0;
+    transform: scale(1.06);
+    transition: opacity 1.6s ease, transform 14s ease-out;
+    filter: saturate(1.12) contrast(1.06);
+  }
+
+  .backdrop-slide.active {
+    opacity: 1;
+    transform: scale(1.0);
+  }
+
+  .backdrop-overlay {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 76% 38%, rgba(255, 92, 28, 0.14) 0%, transparent 52%),
+      linear-gradient(90deg, rgba(6, 8, 13, 0.94) 0%, rgba(7, 9, 15, 0.80) 44%, rgba(7, 9, 15, 0.42) 78%, rgba(7, 9, 13, 0.72) 100%),
+      linear-gradient(180deg, rgba(6, 8, 13, 0.75) 0%, transparent 26%, transparent 68%, rgba(6, 8, 13, 0.95) 100%);
+  }
+
+  /* Subtle Horizon Racing Grid / Stripes */
+  .horizon-stripes {
+    position: absolute;
+    top: -120px;
+    right: -80px;
+    width: 520px;
+    height: 900px;
+    background: repeating-linear-gradient(
+      -24deg,
+      rgba(255, 95, 31, 0.045) 0px,
+      rgba(255, 95, 31, 0.045) 2px,
+      transparent 2px,
+      transparent 26px
+    );
+    pointer-events: none;
+    mask-image: radial-gradient(circle at center, black 30%, transparent 72%);
+    -webkit-mask-image: radial-gradient(circle at center, black 30%, transparent 72%);
+  }
+
+  /* Main App Layout */
+  .shell {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* Draggable Top Titlebar */
+  .topbar {
+    height: 54px;
+    padding: 0 22px 0 88px; /* space for macOS traffic lights */
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    -webkit-app-region: drag;
+    background: linear-gradient(180deg, rgba(7, 9, 14, 0.72) 0%, transparent 100%);
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .engine-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #e9ecf5;
+  }
+
+  .pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2ee59d;
+    box-shadow: 0 0 10px #2ee59d;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.55; transform: scale(0.85); }
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    -webkit-app-region: no-drag;
+  }
+
+  .author-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: rgba(14, 18, 28, 0.78);
+    border: 1px solid rgba(255, 123, 28, 0.35);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-decoration: none;
+  }
+
+  .author-chip:hover {
+    border-color: var(--amber);
+    background: rgba(255, 75, 40, 0.22);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 20px rgba(255, 75, 40, 0.25);
+  }
+
+  .author-chip span.muted {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  /* Center Content Grid */
+  .content {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1.08fr 0.92fr;
+    gap: 28px;
+    padding: 16px 34px 18px 34px;
+    align-items: center;
+  }
+
+  /* Left Column: Forza Horizon Hero Brand + Action Card */
+  .hero-col {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .brand-lockup {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .brand-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--amber);
+  }
+
+  .brand-kicker::before {
+    content: "";
+    display: inline-block;
+    width: 24px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--horizon-grad);
+  }
+
+  .forza-title {
+    margin: 0;
+    line-height: 0.92;
+    letter-spacing: -0.02em;
+    font-style: italic;
+    font-weight: 900;
+    text-transform: uppercase;
+    font-size: 54px;
+    text-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+  }
+
+  .forza-title .sub {
+    display: block;
+    font-size: 46px;
+    background: var(--horizon-grad);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 6px 22px rgba(255, 77, 40, 0.35));
+  }
+
+  .brand-desc {
+    margin: 2px 0 0 0;
+    max-width: 470px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #c8cee0;
+  }
+
+  /* Glass Action Card */
+  .glass-card {
+    position: relative;
+    padding: 22px 24px;
+    border-radius: 20px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(26px) saturate(135%);
+    -webkit-backdrop-filter: blur(26px) saturate(135%);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+
+  .glass-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--horizon-grad);
+  }
+
+  /* State: Needs ISO */
+  .dropzone {
+    border: 1.5px dashed rgba(255, 136, 51, 0.45);
+    border-radius: 14px;
+    padding: 20px 18px;
+    text-align: center;
+    background: rgba(255, 75, 40, 0.05);
+    transition: all 0.22s ease;
+    cursor: pointer;
+  }
+
+  .dropzone.dragover {
+    border-color: var(--amber);
+    background: rgba(255, 123, 28, 0.16);
+    transform: scale(1.01);
+    box-shadow: 0 0 32px rgba(255, 123, 28, 0.25);
+  }
+
+  .drop-icon {
+    width: 46px;
+    height: 46px;
+    margin: 0 auto 10px auto;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(255, 69, 40, 0.24), rgba(255, 184, 0, 0.16));
+    border: 1px solid rgba(255, 123, 28, 0.45);
+    color: var(--amber);
+  }
+
+  .dropzone h3 {
+    margin: 0 0 5px 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .dropzone p {
+    margin: 0 0 15px 0;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  .btn-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .btn-primary {
+    appearance: none;
+    border: none;
+    outline: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 12px 22px;
+    border-radius: 12px;
+    background: var(--horizon-grad);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    box-shadow: 0 10px 28px rgba(255, 70, 36, 0.38);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+  }
+
+  .btn-primary:hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 14px 34px rgba(255, 94, 30, 0.52);
+    filter: brightness(1.07);
+  }
+
+  .btn-primary:active {
+    transform: translateY(0.5px);
+  }
+
+  .btn-primary.btn-launch {
+    width: 100%;
+    padding: 15px 24px;
+    font-size: 15.5px;
+    letter-spacing: 0.09em;
+    border-radius: 14px;
+  }
+
+  .btn-ghost {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e4e8f3;
+    border-radius: 11px;
+    padding: 10px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.18s ease;
+  }
+
+  .btn-ghost:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.30);
+  }
+
+  /* Extraction Progress Panel */
+  .progress-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .progress-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .progress-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #fff;
+  }
+
+  .progress-pct {
+    font-size: 24px;
+    font-weight: 900;
+    font-style: italic;
+    background: var(--horizon-grad);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 11px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--horizon-grad);
+    box-shadow: 0 0 18px rgba(255, 92, 34, 0.7);
+    transition: width 0.12s linear;
+  }
+
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .progress-file {
+    font-size: 11px;
+    color: #8f98b2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Ready State */
+  .ready-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .ready-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(46, 229, 157, 0.14);
+    border: 1px solid rgba(46, 229, 157, 0.35);
+    color: #5cf2b6;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .ready-source {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .field label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .field select {
+    appearance: none;
+    -webkit-appearance: none;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 9px 12px;
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .field select:focus {
+    border-color: var(--orange);
+  }
+
+  .secondary-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  /* Error Banner */
+  .error-banner {
+    display: none;
+    margin-top: 12px;
+    padding: 10px 13px;
+    border-radius: 11px;
+    background: rgba(255, 59, 48, 0.16);
+    border: 1px solid rgba(255, 59, 48, 0.45);
+    color: #ffb4ae;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .error-banner.visible {
+    display: block;
+  }
+
+  /* Right Column: Showcase Telemetry & Car Gallery Card */
+  .right-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-self: flex-end;
+    padding-bottom: 4px;
+  }
+
+  .showcase-card {
+    border-radius: 18px;
+    background: rgba(10, 13, 21, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    padding: 16px 18px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  .showcase-thumbs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .thumb {
+    position: relative;
+    height: 88px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .thumb.active {
+    border-color: var(--amber);
+    box-shadow: 0 0 18px rgba(255, 184, 0, 0.35);
+  }
+
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .thumb span {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(7, 9, 14, 0.78);
+    color: #fff;
+  }
+
+  .specs-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .spec-item {
+    padding: 9px 10px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .spec-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+  }
+
+  .spec-val {
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  .controls-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .keycap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    font-size: 10.5px;
+    color: #d2d7e5;
+  }
+
+  .keycap b {
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  /* Footer */
+  .footer {
+    padding: 10px 34px 16px 34px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    background: linear-gradient(0deg, rgba(7, 9, 14, 0.85) 0%, transparent 100%);
+  }
+
+  .footer-link {
+    color: #ffb800;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .footer-link:hover {
+    text-decoration: underline;
+    color: #ffd154;
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="backdrop">
+    <div id="slide-0" class="backdrop-slide active" style="background-image: url('festival_cars.jpg');"></div>
+    <div id="slide-1" class="backdrop-slide" style="background-image: url('hero_car.jpg');"></div>
+    <div class="backdrop-overlay"></div>
+    <div class="horizon-stripes"></div>
+  </div>
+
+  <div class="shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="engine-pill">
+          <span class="pulse-dot"></span>
+          <span>Apple Silicon Engine</span>
+        </div>
+        <div class="engine-pill" style="color: #ffb800; border-color: rgba(255,184,0,0.28);">
+          <!-- Stylized FH Crest SVG -->
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M3 17L7 7H19L17.6 10.5H10.1L9.2 12.7H15.8L14.4 16.1H7.8L6.6 19H3L3 17Z" fill="url(#fhg)"/>
+            <defs>
+              <linearGradient id="fhg" x1="3" y1="7" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FF3B30"/><stop offset="1" stop-color="#FFB800"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span>ReXGlue • Vulkan / Metal</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="author-chip" onclick="openGithub()" title="Open Srishant Kumar on GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18.92-.26 1.9-.38 2.88-.39.98.01 1.96.13 2.88.39 2.19-1.49 3.15-1.18 3.15-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.79.55C20.21 21.38 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+          <span class="muted">Port by</span>
+          <span>Srishant Kumar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <main class="content">
+      <section class="hero-col">
+        <div class="brand-lockup">
+          <div class="brand-kicker">Colorado Horizon Festival • Engine Edition</div>
+          <h1 class="forza-title">
+            FORZA
+            <span class="sub">HORIZON</span>
+          </h1>
+          <p class="brand-desc">
+            Standalone Apple Silicon static-recompilation game engine. Point it to your retail Xbox 360
+            <strong>Forza Horizon (.iso)</strong> image and race natively on macOS.
+          </p>
+        </div>
+
+        <div class="glass-card">
+          <!-- STATE 1: PICK ISO -->
+          <div id="view-setup">
+            <div id="dropzone" class="dropzone" onclick="pickIso()">
+              <div class="drop-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="12" cy="12" r="9"/>
+                  <circle cx="12" cy="12" r="2.5"/>
+                  <path d="M12 3v3M19.5 12h-3"/>
+                </svg>
+              </div>
+              <h3>Select Your Forza Horizon Xbox 360 ISO</h3>
+              <p>Drag &amp; drop your <strong>.iso</strong> disc image here, or click to browse.<br/>No game assets are bundled — your disc is imported locally once.</p>
+              <div class="btn-row" onclick="event.stopPropagation()">
+                <button class="btn-primary" onclick="pickIso()">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+                  </svg>
+                  Choose Xbox 360 ISO
+                </button>
+                <button class="btn-ghost" onclick="pickFolder()">
+                  Use Extracted Folder
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- STATE 2: IMPORTING / EXTRACTING -->
+          <div id="view-extract" class="progress-wrap hidden">
+            <div class="progress-head">
+              <div class="progress-title" id="extract-status">Reading Xbox 360 Disc Image...</div>
+              <div class="progress-pct" id="extract-pct">0%</div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="extract-bar"></div>
+            </div>
+            <div class="progress-meta">
+              <span id="extract-bytes">0 MB / 0 MB</span>
+              <span id="extract-speed">0 MB/s</span>
+            </div>
+            <div class="progress-file" id="extract-file">Preparing GDFX partition...</div>
+            <div style="display:flex; justify-content:flex-end;">
+              <button class="btn-ghost" onclick="cancelExtract()">Cancel Import</button>
+            </div>
+          </div>
+
+          <!-- STATE 3: READY TO PLAY -->
+          <div id="view-ready" class="hidden">
+            <div class="ready-header">
+              <div class="ready-badge">
+                <span class="pulse-dot" style="width:6px;height:6px;"></span>
+                Disc Ready
+              </div>
+              <div class="ready-source" id="ready-source-label">Forza Horizon</div>
+            </div>
+
+            <button class="btn-primary btn-launch" onclick="launchGame()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M7 4v16l13-8L7 4z"/>
+              </svg>
+              Start Playing Forza Horizon
+            </button>
+
+            <div class="settings-grid">
+              <div class="field">
+                <label for="opt-res">Resolution</label>
+                <select id="opt-res" onchange="saveSettings()">
+                  <option value="960x540">960 × 540 (Performance)</option>
+                  <option value="1280x720">1280 × 720 (HD 720p)</option>
+                  <option value="1600x900">1600 × 900 (HD+)</option>
+                  <option value="1920x1080">1920 × 1080 (Full HD)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="opt-fs">Display Mode</label>
+                <select id="opt-fs" onchange="saveSettings()">
+                  <option value="false">Windowed</option>
+                  <option value="true">Fullscreen</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="secondary-actions">
+              <button class="btn-ghost" onclick="pickIso()">Change / Re-import ISO</button>
+              <button class="btn-ghost" onclick="openDataFolder()">Open App Data</button>
+            </div>
+          </div>
+
+          <div id="error-banner" class="error-banner"></div>
+        </div>
+      </section>
+
+      <!-- Right Column: Cars & Telemetry -->
+      <aside class="right-col">
+        <div class="showcase-card">
+          <div class="showcase-thumbs">
+            <div id="thumb-0" class="thumb active" onclick="setSlide(0)">
+              <img src="festival_cars.jpg" alt="Horizon Festival Lineup" />
+              <span>Horizon Paddock</span>
+            </div>
+            <div id="thumb-1" class="thumb" onclick="setSlide(1)">
+              <img src="hero_car.jpg" alt="SRT Viper GTS Colorado" />
+              <span>Colorado Viper</span>
+            </div>
+          </div>
+
+          <div class="specs-grid">
+            <div class="spec-item">
+              <div class="spec-label">Architecture</div>
+              <div class="spec-val">ARM64 Static</div>
+            </div>
+            <div class="spec-item">
+              <div class="spec-label">Graphics</div>
+              <div class="spec-val">Vulkan / Metal</div>
+            </div>
+            <div class="spec-item">
+              <div class="spec-label">Disc Format</div>
+              <div class="spec-val">Xbox 360 ISO</div>
+            </div>
+          </div>
+
+          <div class="controls-strip">
+            <span class="keycap"><b>WASD / Arrows</b> Drive</span>
+            <span class="keycap"><b>Space</b> Handbrake</span>
+            <span class="keycap"><b>Enter</b> Start / Select</span>
+            <span class="keycap"><b>Gamepad</b> Auto-Detect</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div>Engine-only distribution • Requires your own legal Xbox 360 Forza Horizon ISO</div>
+      <div>
+        Port by <strong>Srishant Kumar</strong> &nbsp;•&nbsp;
+        <a class="footer-link" href="#" onclick="openGithub(); return false;">
+          github.com/SrishantKumar ↗
+        </a>
+      </div>
+    </footer>
+  </div>
+
+<script>
+  let currentSlide = 0;
+  let slideTimer = null;
+
+  function send(action, payload = {}) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.forza) {
+      window.webkit.messageHandlers.forza.postMessage({ action, ...payload });
+    }
+  }
+
+  function setSlide(idx) {
+    currentSlide = idx;
+    document.querySelectorAll('.backdrop-slide').forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+    });
+    document.querySelectorAll('.thumb').forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+    });
+  }
+
+  function startSlideshow() {
+    if (slideTimer) clearInterval(slideTimer);
+    slideTimer = setInterval(() => setSlide((currentSlide + 1) % 2), 6500);
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('error-banner');
+    if (!msg) {
+      el.classList.remove('visible');
+      el.textContent = '';
+    } else {
+      el.textContent = msg;
+      el.classList.add('visible');
+    }
+  }
+
+  function setView(name) {
+    document.getElementById('view-setup').classList.toggle('hidden', name !== 'setup');
+    document.getElementById('view-extract').classList.toggle('hidden', name !== 'extract');
+    document.getElementById('view-ready').classList.toggle('hidden', name !== 'ready');
+  }
+
+  function pickIso() { showError(''); send('pickIso'); }
+  function pickFolder() { showError(''); send('pickFolder'); }
+  function cancelExtract() { send('cancelExtract'); }
+  function launchGame() { showError(''); send('launchGame'); }
+  function openGithub() { send('openGithub'); }
+  function openDataFolder() { send('openDataFolder'); }
+
+  function saveSettings() {
+    send('saveSettings', {
+      resolution: document.getElementById('opt-res').value,
+      fullscreen: document.getElementById('opt-fs').value === 'true'
+    });
+  }
+
+  // Native bridge callbacks invoked from Objective-C++
+  window.onEngineState = function(state) {
+    if (state.resolution) document.getElementById('opt-res').value = state.resolution;
+    if (typeof state.fullscreen === 'boolean') {
+      document.getElementById('opt-fs').value = state.fullscreen ? 'true' : 'false';
+    }
+    if (state.error) showError(state.error);
+    if (state.extracting) {
+      setView('extract');
+    } else if (state.hasGame) {
+      document.getElementById('ready-source-label').textContent = state.sourceLabel || 'Forza Horizon';
+      setView('ready');
+    } else {
+      setView('setup');
+    }
+  };
+
+  window.onExtractProgress = function(p) {
+    setView('extract');
+    const pct = p.totalBytes > 0 ? Math.min(100, Math.round((p.bytesDone / p.totalBytes) * 100)) : 0;
+    document.getElementById('extract-pct').textContent = pct + '%';
+    document.getElementById('extract-bar').style.width = pct + '%';
+    const doneMB = (p.bytesDone / (1024 * 1024)).toFixed(0);
+    const totalMB = (p.totalBytes / (1024 * 1024)).toFixed(0);
+    document.getElementById('extract-bytes').textContent = `${doneMB} MB / ${totalMB} MB (${p.filesDone}/${p.totalFiles} files)`;
+    document.getElementById('extract-speed').textContent = `${p.speedMbps.toFixed(0)} MB/s`;
+    document.getElementById('extract-file').textContent = p.currentFile ? `Extracting: ${p.currentFile}` : 'Staging files...';
+    if (p.statusText) document.getElementById('extract-status').textContent = p.statusText;
+  };
+
+  // Drag & drop visual feedback (actual file path handled by Cocoa NSView drop delegate or input)
+  const dz = document.getElementById('dropzone');
+  ['dragenter', 'dragover'].forEach(ev => {
+    window.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(ev => {
+    window.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('dragover'); });
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !document.getElementById('view-ready').classList.contains('hidden')) {
+      launchGame();
+    }
+  });
+
+  startSlideshow();
+  send('ready');
+</script>
+</body>
+</html>

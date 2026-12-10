@@ -1,0 +1,113 @@
+diff --git a/src/gpu/xenos/metal/metal_command_processor.mm b/src/gpu/xenos/metal/metal_command_processor.mm
+index ca3afa7..75ac586 100644
+--- a/src/gpu/xenos/metal/metal_command_processor.mm
++++ b/src/gpu/xenos/metal/metal_command_processor.mm
+@@ -21097,6 +21097,11 @@ void MetalCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
+   // SWAP WALL TIME: how long the guest's swap spends inside our swap path. The GPU finishes a frame in about 8 ms,
+   // so if this is anywhere near the frame interval then the pacing point, not the guest or the GPU, is the limiter.
+   const std::chrono::steady_clock::time_point swap_wall_start = std::chrono::steady_clock::now();
++  static const bool measure_swaps = std::getenv("FORZA_FRAME_TIMES") != nullptr;
++  if (measure_swaps) {
++    REXLOG_INFO("FORZA_PRESENT {}", std::chrono::duration_cast<std::chrono::microseconds>(
++        swap_wall_start.time_since_epoch()).count());
++  }
+   struct SwapWallRecorder {
+     MetalCommandProcessor* self;
+     std::chrono::steady_clock::time_point start;
+diff --git a/src/gpu/xenos/metal/metal_xenos_graphics_driver.cpp b/src/gpu/xenos/metal/metal_xenos_graphics_driver.cpp
+index 60787d8..73dabcb 100644
+--- a/src/gpu/xenos/metal/metal_xenos_graphics_driver.cpp
++++ b/src/gpu/xenos/metal/metal_xenos_graphics_driver.cpp
+@@ -10,6 +10,8 @@
+ #include "gpu/xenos/metal/metal_xenos_graphics_driver.h"
+ 
+ #include <rex/driver_context.h>
++#include <rex/graphics/metal/metal_settings.h>
++#include <rex/settings_registry.h>
+ 
+ #include "gpu/xenos/command_processor.h"
+ #include "rex/graphics/metal/metal_command_processor.h"
+@@ -24,10 +26,26 @@ MetalXenosGraphicsDriver::MetalXenosGraphicsDriver() = default;
+ MetalXenosGraphicsDriver::~MetalXenosGraphicsDriver() { Shutdown(); }
+ 
+ Result<void> MetalXenosGraphicsDriver::Initialize(IDriverContext& context) {
+-  return XenosGraphicsDriverBase::Initialize(context);
++  if (metal_registry_) return Ok();
++  auto initialized = XenosGraphicsDriverBase::Initialize(context);
++  if (!initialized) return initialized;
++  auto& registry = context.GetSettingsRegistry();
++  auto registered = registry.Register(::rex::graphics::metal::GetMetalSettings());
++  if (!registered) {
++    XenosGraphicsDriverBase::Shutdown();
++    return registered;
++  }
++  metal_registry_ = &registry;
++  return Ok();
+ }
+ 
+-void MetalXenosGraphicsDriver::Shutdown() { XenosGraphicsDriverBase::Shutdown(); }
++void MetalXenosGraphicsDriver::Shutdown() {
++  XenosGraphicsDriverBase::Shutdown();
++  if (metal_registry_) {
++    metal_registry_->Unregister(::rex::graphics::metal::GetMetalSettings());
++    metal_registry_ = nullptr;
++  }
++}
+ 
+ void MetalXenosGraphicsDriver::CreateProvider(bool with_presentation) {
+   // The provider owns the device and the queue, and is needed even without a window: the headless trace dump renders
+diff --git a/src/gpu/xenos/metal/metal_xenos_graphics_driver.h b/src/gpu/xenos/metal/metal_xenos_graphics_driver.h
+index 5d541ed..47cf891 100644
+--- a/src/gpu/xenos/metal/metal_xenos_graphics_driver.h
++++ b/src/gpu/xenos/metal/metal_xenos_graphics_driver.h
+@@ -38,6 +38,7 @@ class MetalXenosGraphicsDriver : public XenosGraphicsDriverBase {
+   void CreateProvider(bool with_presentation) override;
+ 
+  private:
++  ISettingsRegistry* metal_registry_ = nullptr;
+   std::unique_ptr<CommandProcessor> CreateCommandProcessor() override;
+ };
+ 
+diff --git a/src/ui/sdl3/sdl3_ui_driver.cpp b/src/ui/sdl3/sdl3_ui_driver.cpp
+index 980ef0c..d9c7a2a 100644
+--- a/src/ui/sdl3/sdl3_ui_driver.cpp
++++ b/src/ui/sdl3/sdl3_ui_driver.cpp
+@@ -480,7 +480,7 @@ Result<void> SDL3UIDriver::OpenWindow(const WindowConfig& config) {
+   if (s.window) {
+     return Err(ErrorCategory::kRuntime, "a window is already open");
+   }
+-  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
++  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+ #if REX_PLATFORM_LINUX
+   if (config.vulkan_surface) {
+     flags |= SDL_WINDOW_VULKAN;
+diff --git a/src/xam/app/xam_app.cpp b/src/xam/app/xam_app.cpp
+index a0fdb08..0a8ebf8 100644
+--- a/src/xam/app/xam_app.cpp
++++ b/src/xam/app/xam_app.cpp
+@@ -106,6 +106,8 @@ kernel::X_HRESULT XAMApp::DispatchMessageSync(u32 message, u32 buffer_ptr, u32 b
+       REXXAM_DEBUG("XAMApp(0x00021012)");
+       return kernel::X_E_SUCCESS;
+     }
++    case 0x0002B003:  // Forza Horizon queries the optional Kinect service.
++      return kernel::X_E_SUCCESS;
+     case 0x00022005: {
+       struct MessageData {
+         be_u32 unk_00;
+diff --git a/src/xam/xam_nui.cpp b/src/xam/xam_nui.cpp
+index 357c3ac..263227d 100644
+--- a/src/xam/xam_nui.cpp
++++ b/src/xam/xam_nui.cpp
+@@ -28,10 +28,11 @@ struct X_NUI_DEVICE_STATUS {
+ };
+ static_assert(sizeof(X_NUI_DEVICE_STATUS) == 24, "Size matters");
+ 
+-void XamNuiGetDeviceStatus_entry(GuestPtrT<X_NUI_DEVICE_STATUS> status_ptr) {
++u32 XamNuiGetDeviceStatus_entry(GuestPtrT<X_NUI_DEVICE_STATUS> status_ptr) {
+   status_ptr.Zero();
+   // 0 is not connected.
+   status_ptr->status = 0;
++  return 0xC0050006;  // Kinect is disconnected.
+ }
+ 
+ u32 XamShowNuiTroubleshooterUI_entry([[maybe_unused]] u32 unk1, [[maybe_unused]] u32 unk2,

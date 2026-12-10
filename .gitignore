@@ -1,0 +1,17 @@
+# macOS / editor artifacts
+.DS_Store
+*.bak
+
+# Logs
+*.log
+
+# Disc images and extracted copyrighted game data
+*.iso
+*.xiso
+*.dvd
+assets/
+
+# ReXGlue codegen output, CMake build output, and packaged DMGs
+generated/
+build/
+dist/

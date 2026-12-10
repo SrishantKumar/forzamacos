@@ -1,0 +1,11 @@
+[functions]
+"0x826B5D18" = { end = 0x826B5F28 }
+
+# cmplwi r4,9 guards ten byte offsets. r30 holds the unchanged index.
+[[switch_tables]]
+address = 0x826B5D6C
+register = 30
+labels = [
+  0x826B5D70, 0x826B5DFC, 0x826B5D70, 0x826B5DFC, 0x826B5D70,
+  0x826B5DFC, 0x826B5D70, 0x826B5DFC, 0x826B5D70, 0x826B5DFC,
+]

@@ -1,0 +1,23 @@
+[project]
+name = "ForzaHorizon"
+sdk_version = "0.13.1"
+game_root = "assets"
+
+[entrypoint]
+file_path = "assets/default.xex"
+out_directory_path = "generated/default"
+includes = ["hints/default_switches.toml", "hints/tail_targets.toml", "hints/rexcrt.toml", "hints/default_indirect_entries.toml"]
+
+# Facade DLLs the game loads at run time with XexLoadImage (Xenia log: from
+# \Device\Cdrom0 at 0x88000000 and up): media playback and Kinect speech.
+[[modules]]
+guest_path = "XMediaFacade_default.xex"
+file_path = "assets/XMediaFacade_default.xex"
+out_directory_path = "generated/xmediafacade"
+includes = ["hints/xmediafacade.toml", "hints/xmediafacade_indirect_entries.toml"]
+
+[[modules]]
+guest_path = "SpeechFacade_default.xex"
+file_path = "assets/SpeechFacade_default.xex"
+out_directory_path = "generated/speechfacade"
+includes = ["hints/speechfacade.toml", "hints/speechfacade_indirect_entries.toml"]

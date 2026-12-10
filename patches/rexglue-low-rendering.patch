@@ -1,0 +1,207 @@
+--- a/src/gpu/xenos/draw_state.cpp
++++ b/src/gpu/xenos/draw_state.cpp
+@@ -37,6 +37,9 @@
+   if (regs.Get<xenos::reg::SQ_PROGRAM_CNTL>().vs_export_mode ==
+           xenos::VertexShaderExportMode::kMultipass ||
+       !regs.Get<xenos::reg::RB_SURFACE_INFO>().surface_pitch) {
++    return false;
++  }
++  if (regs.Get<xenos::reg::PA_SC_VIZ_QUERY>().kill_pix_post_hi_z) {
+     return false;
+   }
+   if (primitive_polygonal) {
+@@ -573,9 +576,10 @@
+     y1 = y0 + static_cast<i32>(xenos::kMaxResolveSize);
+   }
+ 
+-  REX_ASSERT(x0 < x1 && y0 < y1);
+   if (x0 >= x1 || y0 >= y1) {
+-    REXGPU_FAIL(false, "Resolve region is empty");
++    info_out.coordinate_info.width_div_8 = 0;
++    info_out.height_div_8 = 0;
++    return true;
+   }
+ 
+   info_out.coordinate_info.width_div_8 =
+--- a/src/gpu/xenos/pipeline/shader/translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/translator.cpp
+@@ -1078,7 +1078,8 @@
+ }
+ 
+ static void ParseAluInstructionOperand(const AluInstruction& op, u32 i, u32 swizzle_component_count,
+-                                       InstructionOperand& out_op) {
++                                       InstructionOperand& out_op,
++                                       u32 scalar_second_component = 0) {
+   out_op.is_negated = op.IsSrcNegated(i);
+   u32 reg = op.GetSrcReg(i);
+   if (op.IsSrcTemp(i)) {
+@@ -1108,9 +1109,9 @@
+     // Scalar `a` (W).
+     out_op.components[0] = GetSwizzledALUSourceComponent(swizzle, 3);
+   } else if (swizzle_component_count == 2) {
+-    // Scalar left `a` (W) and right `b` (X).
++    // Scalar left `a` (W) and right `b` (X or Z).
+     out_op.components[0] = GetSwizzledALUSourceComponent(swizzle, 3);
+-    out_op.components[1] = GetSwizzledALUSourceComponent(swizzle, 0);
++    out_op.components[1] = GetSwizzledALUSourceComponent(swizzle, scalar_second_component);
+   } else if (swizzle_component_count == 3) {
+     REX_ASSERT_ALWAYS();
+   } else if (swizzle_component_count == 4) {
+@@ -1271,7 +1272,8 @@
+   if (instr.scalar_operand_count) {
+     if (instr.scalar_operand_count == 1) {
+       ParseAluInstructionOperand(op, 3, scalar_opcode_info.single_operand_is_two_component ? 2 : 1,
+-                                 instr.scalar_operands[0]);
++                                 instr.scalar_operands[0],
++                                 vector_opcode_info.GetOperandCount() == 3 ? 2 : 0);
+     } else {
+       bool src3_negate = op.IsSrcNegated(3);
+       u32 src3_swizzle = op.GetSrcSwizzle(3);
+--- a/src/gpu/xenos/pipeline/shader/interpreter.cpp
++++ b/src/gpu/xenos/pipeline/shader/interpreter.cpp
+@@ -604,8 +604,9 @@
+       u32 scalar_src_swizzle = instr.GetSrcSwizzle(3);
+       scalar_operand_component_count = scalar_opcode_info.single_operand_is_two_component ? 2 : 1;
+       for (u32 i = 0; i < scalar_operand_component_count; ++i) {
++        u32 source_component = i == 0 ? 3 : (vector_opcode_info.GetOperandCount() == 3 ? 2 : 0);
+         scalar_operands[i] = scalar_src_ptr[xenos::ucode::AluInstruction::GetSwizzledComponentIndex(
+-            scalar_src_swizzle, (3 + i) & 3)];
++            scalar_src_swizzle, source_component)];
+       }
+     } break;
+     case 2: {
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -1620,7 +1620,7 @@
+                                              : VK_FORMAT_R8G8B8A8_UNORM;
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10:
+-      return VK_FORMAT_A8B8G8R8_UNORM_PACK32;
++      return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
+     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16:
+       return VK_FORMAT_R16G16B16A16_SFLOAT;
+--- a/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
++++ b/src/gpu/xenos/pipeline/shader/spirv_translator.cpp
+@@ -628,22 +628,27 @@
+       builder_->createBranch(main_loop_merge_);
+     }
+ 
+-    function_main_->addBlock(main_loop_continue_);
+-    builder_->setBuildPoint(main_loop_continue_);
+-    if (has_main_switch) {
+-      // OpPhi must be first in the block, and program counter -1 selects no switch case.
+-      if (main_switch_next_pc_phi_operands_.empty()) {
+-        main_switch_next_pc_phi_operands_.push_back(builder_->makeIntConstant(-1));
+-      }
+-      std::unique_ptr<spv::Instruction> main_loop_pc_next_op = std::make_unique<spv::Instruction>(
+-          main_loop_pc_next_, type_int,
+-          main_switch_next_pc_phi_operands_.size() >= 2 ? spv::OpPhi : spv::OpCopyObject);
+-      for (spv::Id operand : main_switch_next_pc_phi_operands_) {
+-        main_loop_pc_next_op->addIdOperand(operand);
+-      }
+-      builder_->getBuildPoint()->addInstruction(std::move(main_loop_pc_next_op));
+-    }
+-    builder_->createBranch(main_loop_header_);
++    auto emit_main_loop_continue = [&]() {
++      function_main_->addBlock(main_loop_continue_);
++      builder_->setBuildPoint(main_loop_continue_);
++      if (has_main_switch) {
++        if (main_switch_next_pc_phi_operands_.empty()) {
++          main_switch_next_pc_phi_operands_.push_back(builder_->makeIntConstant(-1));
++        }
++        std::unique_ptr<spv::Instruction> main_loop_pc_next_op = std::make_unique<spv::Instruction>(
++            main_loop_pc_next_, type_int,
++            main_switch_next_pc_phi_operands_.size() >= 2 ? spv::OpPhi : spv::OpCopyObject);
++        for (spv::Id operand : main_switch_next_pc_phi_operands_) {
++          main_loop_pc_next_op->addIdOperand(operand);
++        }
++        builder_->getBuildPoint()->addInstruction(std::move(main_loop_pc_next_op));
++      }
++      builder_->createBranch(main_loop_header_);
++    };
++    // Emit continue after rectangle_vertex_loop so OpPhi includes its pc=0 backedge.
++    if (!rectangle_vertex_loop) {
++      emit_main_loop_continue();
++    }
+ 
+     function_main_->addBlock(main_loop_merge_);
+     builder_->setBuildPoint(main_loop_merge_);
+@@ -1100,6 +1105,9 @@
+       if (!builder_->getBuildPoint()->isTerminated()) {
+         builder_->createBranch(main_loop_exit_);
+       }
++      if (rectangle_vertex_loop) {
++        emit_main_loop_continue();
++      }
+       function_main_->addBlock(main_loop_exit_);
+       builder_->setBuildPoint(main_loop_exit_);
+     }
+@@ -1755,6 +1763,7 @@
+           store_register_component(0, 0, load_tess_coord_component(2));
+           store_register_component(0, 1, load_tess_coord_component(1));
+           store_register_component(0, 2, load_tess_coord_component(0));
++          store_register_component(0, 3, const_float_1);
+           if (GetRegisterCount() >= 2) {
+             store_register_component(1, 0, load_patch_control_point_index(0));
+             store_register_component(1, 1, load_patch_control_point_index(1));
+@@ -1765,6 +1774,7 @@
+           store_register_component(0, 0, load_tess_coord_component(2));
+           store_register_component(0, 1, load_tess_coord_component(1));
+           store_register_component(0, 2, load_tess_coord_component(0));
++          store_register_component(0, 3, const_float_1);
+           if (GetRegisterCount() >= 2) {
+             store_register_component(1, 0, load_patch_control_point_index(0));
+             store_register_component(1, 1, const_float_0);
+@@ -1784,6 +1794,7 @@
+           store_register_component(0, 0, load_patch_control_point_index(0));
+           store_register_component(0, 1, load_tess_coord_component(0));
+           store_register_component(0, 2, load_tess_coord_component(1));
++          store_register_component(0, 3, const_float_1);
+           if (GetRegisterCount() >= 2) {
+             store_register_component(1, 0, const_float_0);
+           }
+@@ -2290,6 +2301,11 @@
+   position_w = builder_->createTriOp(spv::OpSelect, type_float, is_w_not_reciprocal, position_w,
+                                      guest_position_w_inv);
+ 
++  spv::Id position_w_is_zero =
++      builder_->createBinOp(spv::OpFOrdEqual, type_bool, position_w, const_float_0);
++  position_w = builder_->createTriOp(spv::OpSelect, type_float, position_w_is_zero,
++                                     const_float_1, position_w);
++
+   spv::Id position_xyz;
+ 
+   {
+@@ -2310,6 +2326,20 @@
+         spv::OpSelect, type_float2,
+         builder_->smearScalar(spv::NoPrecision, is_xy_divided_by_w, type_bool2),
+         guest_position_xy_mul_w, position_xy);
++    spv::Id position_xy_at_infinity = builder_->CreateNoContractionBinOp(
++        spv::OpVectorTimesScalar, type_float2,
++        builder_->CreateUnaryBuiltinCall(type_float2, ext_inst_glsl_std_450_, GLSLstd450FSign,
++                                         position_xy),
++        builder_->makeFloatConstant(65536.0f));
++    position_xy = builder_->createTriOp(
++        spv::OpSelect, type_float2,
++        builder_->smearScalar(
++            spv::NoPrecision,
++            builder_->createBinOp(
++                spv::OpLogicalAnd, type_bool, position_w_is_zero,
++                builder_->createUnaryOp(spv::OpLogicalNot, type_bool, is_xy_divided_by_w)),
++            type_bool2),
++        position_xy_at_infinity, position_xy);
+ 
+     spv::Id position_z = builder_->createCompositeExtract(guest_position, type_float, 2);
+     spv::Id is_z_divided_by_w = builder_->createBinOp(
+--- a/src/ui/sdl3/sdl3_ui_driver.cpp
++++ b/src/ui/sdl3/sdl3_ui_driver.cpp
+@@ -482,7 +482,7 @@
+   if (s.window) {
+     return Err(ErrorCategory::kRuntime, "a window is already open");
+   }
+-  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
++  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+ #if REX_PLATFORM_LINUX
+   if (config.vulkan_surface) {
+     flags |= SDL_WINDOW_VULKAN;
