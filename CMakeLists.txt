@@ -8,6 +8,7 @@ set_source_files_properties(generated/default/ForzaHorizon_register.cpp PROPERTI
 set_source_files_properties(src/launcher_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 add_executable(ForzaHorizon MACOSX_BUNDLE
   src/main.cpp
+  src/contact_solver.cpp
   src/iso_extractor.cpp
   src/launcher_macos.mm)
 set_target_properties(ForzaHorizon PROPERTIES

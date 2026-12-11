@@ -1,0 +1,6 @@
+# The new-pair GJK convergence test squares its initial -FLT_MAX estimate.
+[[midasm_hook]]
+address = 0x82D42120
+after_instruction = true
+name = "ForzaContactSquaredDistance"
+registers = ["v61", "v63"]
