@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <string>
 
+namespace rex::gpu { class IGraphicsSystem; }
+
 namespace forza::engine {
 
 struct EngineLaunchConfig {
@@ -13,14 +15,14 @@ struct EngineLaunchConfig {
   bool fullscreen = false;
 };
 
-// Loads persisted engine configuration from Application Support.
 EngineLaunchConfig LoadEngineConfig();
-
-// Saves engine configuration to Application Support.
 void SaveEngineConfig(const EngineLaunchConfig& config);
 
-// Shows the Forza Horizon Mac Engine launcher window.
-// Returns true if the user is ready to launch the game, false if they closed the launcher.
+void ShowMacFrameRate(void* window, rex::gpu::IGraphicsSystem& graphics);
+void HideMacFrameRate();
+
+// Shows the Forza Horizon Engine launcher UI.
+// Returns true if the user is ready to launch the game, false if closed.
 bool RunForzaLauncher(EngineLaunchConfig& config);
 
 }  // namespace forza::engine

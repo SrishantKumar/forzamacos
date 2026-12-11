@@ -1,0 +1,43 @@
+--- a/thirdparty/sdl3/src/video/uikit/SDL_uikitmetalview.m
++++ b/thirdparty/sdl3/src/video/uikit/SDL_uikitmetalview.m
+@@ -66,6 +66,14 @@
+ - (void)updateDrawableSize
+ {
+     CGSize size = self.bounds.size;
++    // Forza iOS: scale the Metal surface independently of UIKit touch coordinates.
++    const char *requestedWidth = getenv("FORZA_DISPLAY_WIDTH");
++    if (requestedWidth && size.width > 0 && size.height > 0) {
++        int width = SDL_atoi(requestedWidth);
++        if (width >= 640 && width <= 1920) {
++            self.layer.contentsScale = width / MAX(size.width, size.height);
++        }
++    }
+     size.width *= self.layer.contentsScale;
+     size.height *= self.layer.contentsScale;
+ 
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -263,7 +263,11 @@
+ )
+ 
+ # Output directories (multi-config appends /<Config>/ automatically)
+-set(REX_OUTPUT_DIR "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
++  set(REX_OUTPUT_DIR "${CMAKE_BINARY_DIR}/ios-libs")
++else()
++  set(REX_OUTPUT_DIR "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
++endif()
+ if (REXGLUE_ENABLE_TSAN)
+   string(APPEND REX_OUTPUT_DIR "-tsan")
+ endif ()
+--- a/thirdparty/sdl3/src/video/uikit/SDL_uikitwindow.m
++++ b/thirdparty/sdl3/src/video/uikit/SDL_uikitwindow.m
+@@ -381,6 +381,8 @@
+         }
+ 
+ 
++        // Report the actual scaled surface to the Vulkan swapchain.
++        if ([view.layer isKindOfClass:[CAMetalLayer class]]) scale = view.layer.contentsScale;
+         /* Integer truncation of fractional values matches SDL_uikitmetalview and
+          * SDL_uikitopenglview. */
+         *w = (int)(size.width * scale);

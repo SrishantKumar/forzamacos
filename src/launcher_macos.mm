@@ -1,4 +1,6 @@
-#include "launcher_macos.h"
+#include "launcher.h"
+#include "mobile_settings.h"
+#include <rex/gpu/graphics_system.h>
 #include "iso_extractor.h"
 
 #import <Cocoa/Cocoa.h>
@@ -6,36 +8,10 @@
 #import <WebKit/WebKit.h>
 
 #include <atomic>
-#include <cstdlib>
-#include <fstream>
-#include <mutex>
-#include <sstream>
 #include <thread>
 
 namespace forza::engine {
 namespace {
-
-std::filesystem::path DefaultAppSupportDir() {
-  if (const char* home = std::getenv("HOME")) {
-    return std::filesystem::path(home) / "Library/Application Support/ForzaHorizon";
-  }
-  return std::filesystem::current_path() / "ForzaHorizonData";
-}
-
-std::filesystem::path ConfigPath(const std::filesystem::path& app_support) {
-  return app_support / "engine_config.cfg";
-}
-
-std::string Trim(std::string s) {
-  while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
-  size_t i = 0;
-  while (i < s.size() && s[i] == ' ') ++i;
-  return s.substr(i);
-}
-
-bool IsValidResolution(const std::string& res) {
-  return res == "960x540" || res == "1280x720" || res == "1600x900" || res == "1920x1080";
-}
 
 NSString* DictToJsonString(NSDictionary* dict) {
   NSError* err = nil;
@@ -45,43 +21,37 @@ NSString* DictToJsonString(NSDictionary* dict) {
 }
 
 }  // namespace
+static NSTimer* frameTimer;
+static NSTextField* frameLabel;
 
-EngineLaunchConfig LoadEngineConfig() {
-  EngineLaunchConfig cfg;
-  cfg.app_support_dir = DefaultAppSupportDir();
-  cfg.game_root = cfg.app_support_dir / "game";
-
-  std::ifstream in(ConfigPath(cfg.app_support_dir));
-  if (!in.is_open()) return cfg;
-
-  std::string line;
-  while (std::getline(in, line)) {
-    const auto eq = line.find('=');
-    if (eq == std::string::npos) continue;
-    const std::string key = Trim(line.substr(0, eq));
-    const std::string val = Trim(line.substr(eq + 1));
-    if (key == "game_root" && !val.empty()) {
-      cfg.game_root = val;
-    } else if (key == "source_label") {
-      cfg.source_label = val;
-    } else if (key == "resolution" && IsValidResolution(val)) {
-      cfg.resolution = val;
-    } else if (key == "fullscreen") {
-      cfg.fullscreen = (val == "true" || val == "1");
-    }
-  }
-  return cfg;
+void HideMacFrameRate() {
+  [frameTimer invalidate];
+  frameTimer = nil;
+  [frameLabel removeFromSuperview];
+  frameLabel = nil;
 }
 
-void SaveEngineConfig(const EngineLaunchConfig& config) {
-  std::error_code ec;
-  std::filesystem::create_directories(config.app_support_dir, ec);
-  std::ofstream out(ConfigPath(config.app_support_dir), std::ios::trunc);
-  if (!out.is_open()) return;
-  out << "game_root=" << config.game_root.string() << "\n";
-  out << "source_label=" << config.source_label << "\n";
-  out << "resolution=" << config.resolution << "\n";
-  out << "fullscreen=" << (config.fullscreen ? "true" : "false") << "\n";
+void ShowMacFrameRate(void* window, rex::gpu::IGraphicsSystem& graphics) {
+  HideMacFrameRate();
+  NSView* view = ((__bridge NSWindow*)window).contentView;
+  if (!view) return;
+  frameLabel = [NSTextField labelWithString:@"– FPS"];
+  frameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+  frameLabel.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
+  frameLabel.textColor = NSColor.whiteColor;
+  frameLabel.backgroundColor = [NSColor colorWithWhite:0 alpha:0.70];
+  frameLabel.drawsBackground = YES;
+  frameLabel.alignment = NSTextAlignmentCenter;
+  [view addSubview:frameLabel positioned:NSWindowAbove relativeTo:nil];
+  [NSLayoutConstraint activateConstraints:@[
+    [frameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-12],
+    [frameLabel.topAnchor constraintEqualToAnchor:view.topAnchor constant:12],
+    [frameLabel.widthAnchor constraintEqualToConstant:72]
+  ]];
+  auto* stats = &graphics;
+  frameTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer*) {
+    frameLabel.stringValue = [NSString stringWithFormat:@"%.1f FPS", stats->GetFrameStats().fps];
+  }];
 }
 
 }  // namespace forza::engine
@@ -164,6 +134,8 @@ void SaveEngineConfig(const EngineLaunchConfig& config) {
   NSString* errStr = lastError_.empty() ? @"" : [NSString stringWithUTF8String:lastError_.c_str()];
 
   NSDictionary* state = @{
+    @"recommendation": forza::engine::DeviceRecommendation(),
+    @"mobileOptions": forza::engine::MobileOptions(),
     @"hasGame": @(hasGame),
     @"extracting": @(extracting_.load()),
     @"sourceLabel": sourceLabel,
@@ -317,6 +289,8 @@ void SaveEngineConfig(const EngineLaunchConfig& config) {
     }];
   } else if ([action isEqualToString:@"cancelExtract"]) {
     cancelExtract_.store(true);
+  } else if ([action isEqualToString:@"mobileSettings"]) {
+    if (forza::engine::SaveGraphicsOptions(body)) [self pushState];
   } else if ([action isEqualToString:@"saveSettings"]) {
     NSString* res = body[@"resolution"];
     NSNumber* fs = body[@"fullscreen"];

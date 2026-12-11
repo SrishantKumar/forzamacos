@@ -5,11 +5,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(rexglue 0.13.1 EXACT REQUIRED CONFIG)
 rexglue_project(ForzaHorizon OUTPUT_DIR generated/default)
 set_source_files_properties(generated/default/ForzaHorizon_register.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
-set_source_files_properties(src/launcher_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+set_source_files_properties(src/graphics_settings.mm src/launcher_macos.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 add_executable(ForzaHorizon MACOSX_BUNDLE
   src/main.cpp
   src/contact_solver.cpp
+  src/engine_config.cpp
   src/iso_extractor.cpp
+  src/graphics_settings.mm
   src/launcher_macos.mm)
 set_target_properties(ForzaHorizon PROPERTIES
   MACOSX_BUNDLE_BUNDLE_NAME "Forza Horizon"
@@ -21,6 +23,7 @@ set_target_properties(ForzaHorizon PROPERTIES
   BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path")
 rexglue_setup_target(ForzaHorizon)
 target_link_libraries(ForzaHorizon PRIVATE
+  "-framework Metal"
   "-framework Cocoa"
   "-framework WebKit"
   "-framework UniformTypeIdentifiers")
@@ -28,7 +31,8 @@ set(runtime_dir "${PROJECT_SOURCE_DIR}/runtime/mac-arm64")
 set(forza_runtime
   "${runtime_dir}/librexgpu-xenos-vulkan.dylib"
   "${runtime_dir}/librexui-sdl3.dylib"
-  "${runtime_dir}/librexkernel.dylib")
+  "${runtime_dir}/librexkernel.dylib"
+  "${runtime_dir}/librexxam.dylib")
 set_property(TARGET ForzaHorizon APPEND PROPERTY LINK_DEPENDS ${forza_runtime})
 add_custom_command(TARGET ForzaHorizon POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${forza_runtime} "$<TARGET_FILE_DIR:ForzaHorizon>"

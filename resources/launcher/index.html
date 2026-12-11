@@ -691,6 +691,27 @@
   }
 
   .hidden { display: none !important; }
+
+  @media (max-width: 960px), (max-height: 540px) {
+    .topbar { height: 42px; padding: 0 14px; }
+    .content { padding: 8px 18px 8px 18px; gap: 16px; }
+    .forza-title { font-size: 36px; }
+    .forza-title .sub { font-size: 31px; }
+    .brand-desc { font-size: 11.5px; }
+    .glass-card { padding: 14px 16px; border-radius: 16px; }
+    .dropzone { padding: 12px 12px; }
+    .drop-icon { width: 34px; height: 34px; margin-bottom: 6px; }
+    .dropzone h3 { font-size: 13.5px; }
+    .dropzone p { font-size: 11px; margin-bottom: 10px; }
+    .btn-primary { padding: 9px 16px; font-size: 12px; }
+    .showcase-card { padding: 12px; }
+    .thumb { height: 64px; }
+    .footer { padding: 6px 18px 10px 18px; font-size: 10px; }
+  }
+#graphics-dialog { color:#fff;background:#16181c;border:1px solid #585d68;border-radius:14px;padding:22px;width:min(450px,88vw);max-height:85vh;overflow:auto }
+#graphics-dialog::backdrop {background:#000b}
+#graphics-dialog p {margin:10px 0;color:#bbc0c8}
+#graphics-dialog .settings-grid {display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
 </style>
 </head>
 <body>
@@ -745,7 +766,7 @@
           </h1>
           <p class="brand-desc">
             Standalone Apple Silicon static-recompilation game engine. Point it to your retail Xbox 360
-            <strong>Forza Horizon (.iso)</strong> image and race natively on macOS.
+            <strong>Forza Horizon (.iso)</strong> image to start playing.
           </p>
         </div>
 
@@ -837,6 +858,28 @@
             </div>
           </div>
 
+          <div id="mobile-actions" class="secondary-actions hidden">
+            <button class="btn-ghost" onclick="document.getElementById('graphics-dialog').showModal()">Graphics settings</button>
+            <button class="btn-ghost" id="edit-controls" onclick="send('editControls')">Edit touch controls</button>
+          </div>
+          <dialog id="graphics-dialog">
+            <form method="dialog"><button class="btn-ghost" style="float:right">Done</button></form>
+            <h2>Graphics settings</h2><p id="device-profile"></p>
+            <div class="settings-grid">
+              <div class="field"><label for="mobile-res">Output resolution</label>
+              <select id="mobile-res" onchange="saveMobile()">
+                <option value="640x360">640 × 360</option><option value="854x480">854 × 480</option>
+                <option value="960x540">960 × 540</option><option value="1280x720">1280 × 720</option>
+                <option value="1600x900">1600 × 900</option><option value="1920x1080">1920 × 1080</option></select></div>
+              <div class="field"><label for="mobile-quality">Graphics</label>
+              <select id="mobile-quality" onchange="saveMobile()"><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High · FXAA</option></select></div>
+              <div class="field"><label for="mobile-shaders">Shader compilation</label>
+              <select id="mobile-shaders" onchange="saveMobile()"><option value="async">Background</option><option value="sync">Synchronous</option></select></div>
+              <div class="field"><label for="mobile-fps">FPS counter</label>
+              <select id="mobile-fps" onchange="saveMobile()"><option value="off">Off</option><option value="on">On</option></select></div>
+            </div>
+            <button class="btn-ghost" id="apply-recommendation" onclick="applyRecommended()">Use suggested settings</button>
+          </dialog>
           <div id="error-banner" class="error-banner"></div>
         </div>
       </section>
@@ -870,7 +913,7 @@
             </div>
           </div>
 
-          <div class="controls-strip">
+          <div class="controls-strip" id="input-hints">
             <span class="keycap"><b>WASD / Arrows</b> Drive</span>
             <span class="keycap"><b>Space</b> Handbrake</span>
             <span class="keycap"><b>Enter</b> Start / Select</span>
@@ -941,6 +984,16 @@
   function openGithub() { send('openGithub'); }
   function openDataFolder() { send('openDataFolder'); }
 
+  let suggested;
+  function saveMobile() {
+    send('mobileSettings', {resolution: document.getElementById('mobile-res').value,
+      graphics: document.getElementById('mobile-quality').value,
+      async: document.getElementById('mobile-shaders').value === 'async',
+      fps: document.getElementById('mobile-fps').value === 'on'});
+  }
+  function applyRecommended() {
+    send('mobileSettings', {...suggested, fps: document.getElementById('mobile-fps').value === 'on'});
+  }
   function saveSettings() {
     send('saveSettings', {
       resolution: document.getElementById('opt-res').value,
@@ -953,6 +1006,29 @@
     if (state.resolution) document.getElementById('opt-res').value = state.resolution;
     if (typeof state.fullscreen === 'boolean') {
       document.getElementById('opt-fs').value = state.fullscreen ? 'true' : 'false';
+    }
+    if (state.isMobile) {
+      document.getElementById('opt-fs').closest('.settings-grid').classList.add('hidden');
+      document.getElementById('mobile-actions').classList.remove('hidden');
+      document.getElementById('input-hints').innerHTML =
+        '<span class="keycap"><b>LS</b> Steer</span><span class="keycap"><b>RT</b> Gas</span><span class="keycap"><b>LT</b> Brake</span>';
+    }
+    if (state.recommendation && state.mobileOptions) {
+      document.getElementById('mobile-actions').classList.remove('hidden');
+      if (!state.isMobile) {
+        document.getElementById('edit-controls').style.display = 'none';
+        document.getElementById('opt-res').closest('.field').style.display = 'none';
+      }
+      suggested = state.recommendation;
+      const opts = state.mobileOptions;
+      document.getElementById('device-profile').textContent = suggested.device;
+      document.getElementById('apply-recommendation').textContent = 'Use suggested · ' + suggested.resolution + ' · ' + suggested.graphics;
+      document.getElementById('mobile-res').value = opts.resolution;
+      document.getElementById('mobile-quality').value = opts.graphics;
+      document.getElementById('mobile-shaders').value = opts.async ? 'async' : 'sync';
+      document.getElementById('mobile-fps').value = opts.fps ? 'on' : 'off';
+      const openDataBtn = document.querySelector('button[onclick="openDataFolder()"]');
+      if (state.isMobile && openDataBtn) openDataBtn.classList.add('hidden');
     }
     if (state.error) showError(state.error);
     if (state.extracting) {
@@ -988,7 +1064,7 @@
   });
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !document.getElementById('view-ready').classList.contains('hidden')) {
+    if (e.key === 'Enter' && !document.getElementById('graphics-dialog').open && !document.getElementById('view-ready').classList.contains('hidden')) {
       launchGame();
     }
   });
