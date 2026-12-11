@@ -72,6 +72,9 @@ NSString* DictToJsonString(NSDictionary* dict) {
   webView_.opaque = NO;
   webView_.backgroundColor = self.view.backgroundColor;
   webView_.scrollView.bounces = NO;
+  webView_.scrollView.alwaysBounceVertical = NO;
+  webView_.scrollView.alwaysBounceHorizontal = NO;
+  webView_.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
   webView_.navigationDelegate = self;
   [self.view addSubview:webView_];
 
@@ -81,6 +84,11 @@ NSString* DictToJsonString(NSDictionary* dict) {
   NSURL* htmlURL = [NSURL fileURLWithPath:htmlPath];
   NSURL* dirURL = [NSURL fileURLWithPath:launcherDir isDirectory:YES];
   [webView_ loadFileURL:htmlURL allowingReadAccessToURL:dirURL];
+}
+
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  if (webView_) webView_.frame = self.view.bounds;
 }
 
 - (void)evalJS:(NSString*)script {
@@ -105,6 +113,7 @@ NSString* DictToJsonString(NSDictionary* dict) {
     @"resolution": resStr ?: @"960x540",
     @"fullscreen": @(true),
     @"isMobile": @(true),
+    @"isPhone": @(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone),
     @"mobileOptions": forza::engine::MobileOptions(),
     @"recommendation": forza::engine::DeviceRecommendation(),
     @"error": errStr ?: @""
@@ -307,6 +316,9 @@ bool RunForzaLauncher(EngineLaunchConfig& config) {
 
     UIWindow* window = activeScene ? [[UIWindow alloc] initWithWindowScene:activeScene]
                                    : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    if (activeScene) {
+      window.frame = activeScene.coordinateSpace.bounds;
+    }
     ForzaIOSLauncherVC* vc = [[ForzaIOSLauncherVC alloc] init];
     vc->config_ = &config;
     vc->loopDone_ = false;

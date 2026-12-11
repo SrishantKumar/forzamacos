@@ -466,11 +466,11 @@ void SendAxis(SDL_GamepadAxis axis, Sint16 val) {
   const CGFloat padT = MAX(14.0, safe.top + 8.0);
 
   const BOOL compact = (h < 500.0);
-  const CGFloat stickSz = compact ? 112.0 : 138.0;
-  const CGFloat faceSz = compact ? 44.0 : 54.0;
-  const CGFloat dpadSz = compact ? 36.0 : 44.0;
+  const CGFloat stickSz = compact ? 96.0 : 138.0;
+  const CGFloat faceSz = compact ? 42.0 : 54.0;
+  const CGFloat dpadSz = compact ? 34.0 : 44.0;
   const CGFloat trigW = compact ? 86.0 : 112.0;
-  const CGFloat trigH = compact ? 38.0 : 46.0;
+  const CGFloat trigH = compact ? 36.0 : 46.0;
 
   UIColor* coral = [UIColor colorWithRed:1.0 green:0.30 blue:0.18 alpha:1.0];
   UIColor* amber = [UIColor colorWithRed:1.0 green:0.72 blue:0.0 alpha:1.0];
@@ -525,7 +525,7 @@ void SendAxis(SDL_GamepadAxis axis, Sint16 val) {
               axisY:SDL_GAMEPAD_AXIS_LEFTY];
   [_controlsContainer addSubview:_leftStick];
 
-  const CGFloat dpX = padL + stickSz + (compact ? 24.0 : 42.0);
+  const CGFloat dpX = padL + stickSz + (compact ? 46.0 : 42.0);
   const CGFloat dpY = h - padB - dpadSz * 2.0 - 8.0;
   [self addPadButton:[[ForzaTouchButton alloc] initWithFrame:CGRectMake(dpX, dpY - dpadSz, dpadSz, dpadSz)
                                                        title:@"▲" accent:neutral
@@ -563,9 +563,10 @@ void SendAxis(SDL_GamepadAxis axis, Sint16 val) {
                          initWithFrame:CGRectMake(dCenterX - faceSz * 0.5, dCenterY - spread - faceSz * 0.5, faceSz, faceSz)
                                  title:@"Y" accent:xboxY button:SDL_GAMEPAD_BUTTON_NORTH round:YES]];
 
-  const CGFloat rsSz = compact ? 84.0 : 102.0;
+  const CGFloat rsSz = compact ? 74.0 : 102.0;
+  const CGFloat rsX = dCenterX - spread - faceSz * 0.5 - rsSz - (compact ? 14.0 : 28.0);
   _rightStick = [[ForzaAnalogStick alloc]
-      initWithFrame:CGRectMake(dCenterX - spread - rsSz - (compact ? 18.0 : 32.0),
+      initWithFrame:CGRectMake(rsX,
                                h - padB - rsSz - 6.0, rsSz, rsSz)
               label:@"RS"
               axisX:SDL_GAMEPAD_AXIS_RIGHTX
@@ -586,6 +587,12 @@ void SendAxis(SDL_GamepadAxis axis, Sint16 val) {
   for (UIView* v in _controlsContainer.subviews) [self applyLayout:v];
   _edit.frame = CGRectMake(CGRectGetMidX(self.bounds)-28, CGRectGetMaxY(_hudToggle.frame)+6, 56,30);
   _tray.frame = CGRectMake((size.width-252)/2,(size.height-140)/2,252,140);
+  if (_fpsLabel) {
+    const CGFloat padL = MAX(18.0, self.safeAreaInsets.left + 12.0);
+    const CGFloat padT = MAX(14.0, self.safeAreaInsets.top + 8.0);
+    const CGFloat trigH = (size.height < 500.0) ? 36.0 : 46.0;
+    _fpsLabel.frame = CGRectMake(padL, padT + trigH + 52.0, 84.0, 26.0);
+  }
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
